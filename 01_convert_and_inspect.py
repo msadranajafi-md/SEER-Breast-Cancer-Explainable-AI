@@ -1,18 +1,25 @@
+"""
+Convert raw SEER*Stat CSV export to compressed Parquet in memory-safe chunks
+and print value distributions for key registry fields.
+"""
+
 import os
 from collections import Counter
 import pandas as pd
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-# مسیر فایل خام و مسیر ذخیره فایل پارکت
-raw_csv = r"f:\Research\SBMU Cancer research center\breast new projects\Breast cancer\CSV export\Breast_SEER17_2000_2023.csv"
-script_dir = os.path.dirname(os.path.abspath(__file__))
-data_dir = os.path.join(script_dir, "data")
-os.makedirs(data_dir, exist_ok=True)
-parquet_path = os.path.join(data_dir, "raw_seer_breast.parquet")
+SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
+DATA_DIR = os.path.join(SCRIPT_DIR, "data")
+os.makedirs(DATA_DIR, exist_ok=True)
 
-# ستون‌هایی که می‌خواهیم مقادیر واقعی داخلشان را بشناسیم
-inspect_cols = [
+RAW_CSV_PATH = os.environ.get(
+    "SEER_CSV_PATH",
+    os.path.join(DATA_DIR, "Breast_SEER17_2000_2023.csv"),
+)
+PARQUET_PATH = os.path.join(DATA_DIR, "raw_seer_breast.parquet")
+
+INSPECT_COLS = [
     "Sequence number",
     "Primary by international rules",
     "Diagnostic Confirmation",
@@ -30,44 +37,55 @@ inspect_cols = [
     "RX Summ--Surg Prim Site (1998-2022)",
     "Survival months flag",
     "SEER other cause of death classification",
-    "COD to site recode"
+    "COD to site recode",
 ]
 
-counters = {col: Counter() for col in inspect_cols}
-writer = None
-first_schema = None
-total_rows = 0
 
-print("🚀 در حال تبدیل CSV به Parquet (به صورت تکه‌تکه برای مصرف کم رم)...")
+def main():
+    if not os.path.exists(RAW_CSV_PATH):
+        raise FileNotFoundError(
+            f"Raw SEER CSV not found at: {RAW_CSV_PATH}\n"
+            "Place Breast_SEER17_2000_2023.csv inside data/ or set SEER_CSV_PATH."
+        )
 
-for i, chunk in enumerate(pd.read_csv(raw_csv, dtype=str, na_filter=False, chunksize=200_000)):
-    total_rows += len(chunk)
-    
-    # شمارش مقادیر ستون‌های مهم
-    for col in inspect_cols:
-        if col in chunk.columns:
-            counters[col].update(chunk[col].value_counts().to_dict())
-            
-    # تبدیل به جدول Arrow و ذخیره در فایل Parquet
-    table = pa.Table.from_pandas(chunk, preserve_index=False)
-    if writer is None:
-        first_schema = table.schema
-        writer = pq.ParquetWriter(parquet_path, first_schema, compression="snappy")
-    else:
-        table = table.cast(first_schema)
-    writer.write_table(table)
-    print(f"  Chunk {i+1} done -> {total_rows:,} rows processed")
+    counters = {col: Counter() for col in INSPECT_COLS}
+    writer = None
+    first_schema = None
+    total_rows = 0
 
-if writer:
-    writer.close()
+    print("Converting raw CSV to Parquet in 200k-row chunks...")
 
-csv_mb = os.path.getsize(raw_csv) / (1024 * 1024)
-pq_mb = os.path.getsize(parquet_path) / (1024 * 1024)
-print(f"\n✅ تبدیل کامل شد!")
-print(f"📦 حجم CSV خام: {csv_mb:.1f} MB  --->  📦 حجم Parquet جدید: {pq_mb:.1f} MB")
+    for i, chunk in enumerate(
+        pd.read_csv(RAW_CSV_PATH, dtype=str, na_filter=False, chunksize=200_000)
+    ):
+        total_rows += len(chunk)
 
-print("\n================ بررسی مقادیر واقعی ستون‌ها (Top 10) ================")
-for col in inspect_cols:
-    print(f"\n🔹 {col} (Unique: {len(counters[col])}):")
-    for k, v in counters[col].most_common(10):
-        print(f"    {repr(k)}: {v:,}")
+        for col in INSPECT_COLS:
+            if col in chunk.columns:
+                counters[col].update(chunk[col].value_counts().to_dict())
+
+        table = pa.Table.from_pandas(chunk, preserve_index=False)
+        if writer is None:
+            first_schema = table.schema
+            writer = pq.ParquetWriter(PARQUET_PATH, first_schema, compression="snappy")
+        else:
+            table = table.cast(first_schema)
+        writer.write_table(table)
+        print(f"  Chunk {i + 1}: {total_rows:,} rows processed")
+
+    if writer is not None:
+        writer.close()
+
+    csv_mb = os.path.getsize(RAW_CSV_PATH) / (1024 * 1024)
+    pq_mb = os.path.getsize(PARQUET_PATH) / (1024 * 1024)
+    print(f"\nDone. CSV: {csv_mb:.1f} MB -> Parquet: {pq_mb:.1f} MB")
+
+    print("\n--- Top 10 Values for Key Columns ---")
+    for col in INSPECT_COLS:
+        print(f"\n{col} (unique={len(counters[col])}):")
+        for val, count in counters[col].most_common(10):
+            print(f"  {repr(val)}: {count:,}")
+
+
+if __name__ == "__main__":
+    main()

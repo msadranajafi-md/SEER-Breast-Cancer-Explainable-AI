@@ -1,3 +1,8 @@
+"""
+Interactive Streamlit clinical risk calculator and real-time TreeSHAP explainer
+for 5-year breast-cancer-specific mortality using the temporal-validated CatBoost model.
+"""
+
 import os
 import pickle
 import numpy as np
@@ -7,16 +12,20 @@ import streamlit as st
 import shap
 from catboost import Pool
 
-st.set_page_config(page_title="Breast Cancer 5-Year Risk & XAI Calculator", page_icon="🎗️", layout="wide")
+st.set_page_config(
+    page_title="Breast Cancer 5-Year Risk & XAI Calculator",
+    layout="wide",
+)
 
-# بارگذاری باندل مدل
-p1_dir = os.path.dirname(os.path.abspath(__file__))
-bundle_path = os.path.join(p1_dir, "models", "p1_models_bundle.pkl")
+P1_DIR = os.path.dirname(os.path.abspath(__file__))
+BUNDLE_PATH = os.path.join(P1_DIR, "models", "p1_models_bundle.pkl")
+
 
 @st.cache_resource
 def load_bundle():
-    with open(bundle_path, "rb") as f:
+    with open(BUNDLE_PATH, "rb") as f:
         return pickle.load(f)
+
 
 bundle = load_bundle()
 cb_model = bundle["cb"]
@@ -24,14 +33,17 @@ cat_cols = bundle["cat_cols"]
 feature_cols = bundle["feature_cols"]
 cats = bundle["cat_categories"]
 
-st.title("🎗️ Explainable 5-Year Breast-Cancer-Specific Mortality Predictor")
+st.title("Explainable 5-Year Breast-Cancer-Specific Mortality Predictor")
 st.markdown(
-    "**Model:** Temporal-Validated CatBoost (SEER 2010–2018, n = 404,976 | Test ROC-AUC = 0.9154) | "
+    "**Model:** Temporal-Validated CatBoost (SEER 2010-2018, n = 404,976 | Test ROC-AUC = 0.9154) | "
     "**Explainability:** Real-time Patient-Level TreeSHAP"
 )
-st.warning("⚠️ **Research Disclaimer:** Built for academic research & clinical AI demonstration using NIH SEER data. Not intended for standalone clinical decision-making.")
+st.warning(
+    "**Research Disclaimer:** Built for academic research and clinical AI demonstration using NIH SEER data. "
+    "Not intended for standalone clinical decision-making."
+)
 
-# فرم ورودی اطلاعات بیمار در ۳ ستون
+# Patient input form organized into three clinical domains
 col1, col2, col3 = st.columns(3)
 
 with col1:
@@ -77,7 +89,7 @@ with col3:
     chemotherapy = st.selectbox("Chemotherapy", cats["chemotherapy"])
     systemic_surg_seq = st.selectbox("Systemic / Surgery Sequence", cats["systemic_surg_seq"])
 
-# محاسبه خودکار نسبت غدد مثبت و زیرتیپ مولکولی
+# Auto-derive positive node ratio and molecular subtype from selected inputs
 positive_node_ratio = (nodes_positive / nodes_examined) if nodes_examined > 0 else np.nan
 if "Positive" in (er_status, pr_status) and her2_status in ("Positive", "Negative"):
     breast_subtype = f"HR+/{'HER2+' if her2_status == 'Positive' else 'HER2-'}"
@@ -86,19 +98,40 @@ elif er_status == "Negative" and pr_status == "Negative" and her2_status in ("Po
 else:
     breast_subtype = "Unknown"
 
-if st.button("🔮 Calculate 5-Year Risk & Explain Prediction", type="primary", use_container_width=True):
+if st.button("Calculate 5-Year Risk & Explain Prediction", type="primary", use_container_width=True):
     row_dict = {
-        "age": float(age), "income_k": float(income_k), "tumor_size_mm": float(tumor_size_mm),
-        "nodes_examined": float(nodes_examined), "nodes_positive": float(nodes_positive),
-        "positive_node_ratio": positive_node_ratio, "days_to_treatment": float(days_to_treatment),
-        "mets_bone": mets_bone, "mets_brain": mets_brain, "mets_liver": mets_liver, "mets_lung": mets_lung,
-        "race_origin": race_origin, "marital_status": marital_status, "urban_rural": urban_rural,
-        "primary_site": primary_site, "laterality": laterality, "histology_group": histology_group,
-        "grade": grade, "summary_stage": summary_stage, "stage_group": stage_group,
-        "t_stage": t_stage, "n_stage": n_stage, "m_stage": m_stage, "ln_status": ln_status,
-        "er_status": er_status, "pr_status": pr_status, "her2_status": her2_status,
-        "breast_subtype": breast_subtype, "surgery_type": surgery_type,
-        "radiation": radiation, "chemotherapy": chemotherapy, "systemic_surg_seq": systemic_surg_seq
+        "age": float(age),
+        "income_k": float(income_k),
+        "tumor_size_mm": float(tumor_size_mm),
+        "nodes_examined": float(nodes_examined),
+        "nodes_positive": float(nodes_positive),
+        "positive_node_ratio": positive_node_ratio,
+        "days_to_treatment": float(days_to_treatment),
+        "mets_bone": mets_bone,
+        "mets_brain": mets_brain,
+        "mets_liver": mets_liver,
+        "mets_lung": mets_lung,
+        "race_origin": race_origin,
+        "marital_status": marital_status,
+        "urban_rural": urban_rural,
+        "primary_site": primary_site,
+        "laterality": laterality,
+        "histology_group": histology_group,
+        "grade": grade,
+        "summary_stage": summary_stage,
+        "stage_group": stage_group,
+        "t_stage": t_stage,
+        "n_stage": n_stage,
+        "m_stage": m_stage,
+        "ln_status": ln_status,
+        "er_status": er_status,
+        "pr_status": pr_status,
+        "her2_status": her2_status,
+        "breast_subtype": breast_subtype,
+        "surgery_type": surgery_type,
+        "radiation": radiation,
+        "chemotherapy": chemotherapy,
+        "systemic_surg_seq": systemic_surg_seq,
     }
     X_in = pd.DataFrame([row_dict])[feature_cols]
     for c in cat_cols:
@@ -107,24 +140,28 @@ if st.button("🔮 Calculate 5-Year Risk & Explain Prediction", type="primary", 
     risk_prob = float(cb_model.predict_proba(X_in)[0, 1])
     surv_prob = 1.0 - risk_prob
 
-    # محاسبه SHAP لحظه‌ای برای همین بیمار
+    # Compute real-time patient-level TreeSHAP values
     pool = Pool(X_in, cat_features=cat_cols)
     shap_full = cb_model.get_feature_importance(pool, type="ShapValues")
     exp = shap.Explanation(
         values=shap_full[0, :-1],
         base_values=shap_full[0, -1],
         data=X_in.iloc[0].values,
-        feature_names=feature_cols
+        feature_names=feature_cols,
     )
 
     st.divider()
     m1, m2, m3 = st.columns(3)
-    m1.metric("5-Year Cancer-Specific Mortality Risk", f"{risk_prob*100:.1f}%")
-    m2.metric("5-Year Cancer-Specific Survival", f"{surv_prob*100:.1f}%")
-    tier = "🟢 Low Risk (<10%)" if risk_prob < 0.10 else ("🟡 Intermediate Risk (10–30%)" if risk_prob < 0.30 else "🔴 High Risk (>30%)")
+    m1.metric("5-Year Cancer-Specific Mortality Risk", f"{risk_prob * 100:.1f}%")
+    m2.metric("5-Year Cancer-Specific Survival", f"{surv_prob * 100:.1f}%")
+    tier = (
+        "Low Risk (<10%)"
+        if risk_prob < 0.10
+        else ("Intermediate Risk (10-30%)" if risk_prob < 0.30 else "High Risk (>=30%)")
+    )
     m3.metric("Clinical Risk Tier", tier)
 
-    st.subheader("🔍 Individualized SHAP Risk Explanation (Why this prediction?)")
+    st.subheader("Individualized SHAP Risk Explanation")
     fig, ax = plt.subplots(figsize=(9, 5))
     shap.plots.waterfall(exp, max_display=11, show=False)
     plt.tight_layout()

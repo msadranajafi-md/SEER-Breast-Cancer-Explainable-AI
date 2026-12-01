@@ -1,10 +1,15 @@
+"""
+Audit remaining categorical distributions and special numeric/non-digit SEER codes
+(e.g., 95-99 lymph node flags, 2023+ surgery codes, T/N/M prefixes) on the raw Parquet file.
+"""
+
 import os
 import pandas as pd
 
-script_dir = os.path.dirname(os.path.abspath(__file__))
-parquet_path = os.path.join(script_dir, "data", "raw_seer_breast.parquet")
+SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
+PARQUET_PATH = os.path.join(SCRIPT_DIR, "data", "raw_seer_breast.parquet")
 
-cols_to_check = [
+COLS_TO_CHECK = [
     "Marital status at diagnosis",
     "Median household income inflation adj to 2024",
     "Rural-Urban Continuum Code",
@@ -28,16 +33,7 @@ cols_to_check = [
     "RX Summ--Systemic/Sur Seq (2007+)",
 ]
 
-df = pd.read_parquet(parquet_path, columns=cols_to_check)
-print(f"✅ Parquet loaded! Shape: {df.shape}")
-
-for col in cols_to_check:
-    vc = df[col].value_counts()
-    print(f"\n🔹 {col} (Unique: {len(vc)}):")
-    for k, v in vc.head(8).items():
-        print(f"    {repr(k)}: {v:,}")
-
-num_cols = [
+NUM_COLS = [
     "Tumor Size Over Time Recode (1988+)",
     "Regional nodes examined (1988+)",
     "Regional nodes positive (1988+)",
@@ -45,14 +41,29 @@ num_cols = [
     "Survival months",
     "Survival Days",
 ]
-df_num = pd.read_parquet(parquet_path, columns=num_cols)
-print("\n================ بررسی مقادیر غیرعددی و اعداد بزرگ ستون‌های عددی ================")
-for col in num_cols:
-    s = df_num[col]
-    non_digits = s[~s.str.isdigit()].value_counts().head(6)
-    digits = pd.to_numeric(s[s.str.isdigit()], errors="coerce")
-    high_vals = digits[digits >= 90].value_counts().sort_index().tail(8)
-    print(f"\n🔸 {col}:")
-    print("   Non-digits:", dict(non_digits))
-    print("   Largest numbers (>=90):", dict(high_vals))
-    
+
+
+def main():
+    df = pd.read_parquet(PARQUET_PATH, columns=COLS_TO_CHECK)
+    print(f"Parquet loaded. Shape: {df.shape}")
+
+    for col in COLS_TO_CHECK:
+        vc = df[col].value_counts()
+        print(f"\n{col} (unique={len(vc)}):")
+        for val, count in vc.head(8).items():
+            print(f"  {repr(val)}: {count:,}")
+
+    df_num = pd.read_parquet(PARQUET_PATH, columns=NUM_COLS)
+    print("\n--- Special / Non-Digit Codes & High Values (>= 90) ---")
+    for col in NUM_COLS:
+        s = df_num[col]
+        non_digits = s[~s.str.isdigit()].value_counts().head(6)
+        digits = pd.to_numeric(s[s.str.isdigit()], errors="coerce")
+        high_vals = digits[digits >= 90].value_counts().sort_index().tail(8)
+        print(f"\n{col}:")
+        print("  Non-digits:", dict(non_digits))
+        print("  Largest numbers (>=90):", dict(high_vals))
+
+
+if __name__ == "__main__":
+    main()
